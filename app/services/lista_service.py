@@ -121,7 +121,7 @@ def calcular_economia(db: Session, usuario_id: int) -> EconomiaListaResponse:
                 mercadoAtual=(
                     produto_atual.afiliado.mercado
                     if produto_atual.afiliado
-                    else produto_atual.loja_externa.nome
+                    else produto_atual.loja_externa.nome_publico
                     if produto_atual.loja_externa
                     else "Mercado não informado"
                 ),
@@ -129,7 +129,7 @@ def calcular_economia(db: Session, usuario_id: int) -> EconomiaListaResponse:
                 mercadoMaisBarato=(
                     mais_barato.afiliado.mercado
                     if mais_barato.afiliado
-                    else mais_barato.loja_externa.nome
+                    else mais_barato.loja_externa.nome_publico
                     if mais_barato.loja_externa
                     else "Mercado não informado"
                 ),

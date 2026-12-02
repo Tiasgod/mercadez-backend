@@ -18,6 +18,12 @@ class LojaExterna(Base):
         unique=True,
     )
 
+    nome_exibicao: Mapped[str | None] = mapped_column(String(150), nullable=True)
+
+    @property
+    def nome_publico(self) -> str:
+        return (self.nome_exibicao or "").strip() or self.nome
+
     dominio: Mapped[str] = mapped_column(
         String(200),
         nullable=False,

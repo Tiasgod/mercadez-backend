@@ -37,7 +37,7 @@ class ProdutoResponse(BaseModel):
             mercado = produto.afiliado.mercado
 
         elif produto.loja_externa is not None:
-            mercado = produto.loja_externa.nome
+            mercado = produto.loja_externa.nome_publico
 
         else:
             mercado = "Mercado não informado"

@@ -2,6 +2,8 @@
 
 from sqlalchemy import select, or_, and_, func, literal_column, text
 import unicodedata
+import hashlib
+import time
 from sqlalchemy.orm import Session, joinedload
 
 from app.exceptions import (
@@ -93,7 +95,9 @@ def _filtros_catalogo(db, consulta, mercado=None, categoria=None, preco_min=None
     if mercado:
         padrao = _criar_padrao(normalizar_busca(mercado))
         consulta = consulta.where(or_(
-            Produto.loja_externa.has(_normalizado(db, LojaExterna.nome).like(padrao, escape="\\")),
+            Produto.loja_externa.has(or_(
+                _normalizado(db, LojaExterna.nome).like(padrao, escape="\\"),
+                _normalizado(db, LojaExterna.nome_exibicao).like(padrao, escape="\\"))),
             Produto.afiliado.has(_normalizado(db, Afiliado.mercado).like(padrao, escape="\\"))))
     if categoria:
         consulta = consulta.where(_normalizado(db, Produto.tags).like(
@@ -159,36 +163,37 @@ def cadastrar(
     return ProdutoResponse.de(produto)
 
 
-def listar_todos(
-    db: Session,
-    limit: int = 100,
-    offset: int = 0,
-    com_imagem: bool = False,
-) -> list[ProdutoResponse]:
-    """Lista produtos ativos com paginacao."""
+def ciclo_rotacao() -> int:
+    return int(time.time()) // 1800
 
-    consulta = _consulta_base()
 
-    consulta = _filtrar_imagem(
-        consulta,
-        com_imagem,
-    )
-
-    consulta = (
-        consulta
-        .order_by(Produto.id.asc())
-        .offset(offset)
-        .limit(limit)
-    )
-
-    produtos = db.scalars(
-        consulta
-    ).unique().all()
-
-    return [
-        ProdutoResponse.de(p)
-        for p in produtos
-    ]
+def listar_todos(db: Session, limit: int = 100, offset: int = 0,
+                 com_imagem: bool = False, ordem: str = "recomendados",
+                 ciclo: int | None = None) -> list[ProdutoResponse]:
+    """Rotacao por faixas de ID, sem ordenar todo o banco aleatoriamente."""
+    consulta = _filtrar_imagem(_consulta_base(), com_imagem)
+    if ordem != "recomendados":
+        criterio = {"novidades": Produto.id.desc(), "id": Produto.id.asc(),
+                    "menor": Produto.preco.asc(), "maior": Produto.preco.desc()}[ordem]
+        registros = db.scalars(consulta.order_by(criterio, Produto.id).offset(offset).limit(limit)).unique().all()
+    else:
+        ciclo = ciclo_rotacao() if ciclo is None else ciclo
+        maior = db.scalar(select(func.max(Produto.id))) or 0
+        # Um limite arredondado reduz alteracoes da ancora durante insercoes pequenas.
+        faixa = max(1, ((maior + 999) // 1000) * 1000) if maior >= 1000 else max(1, maior)
+        ponto = 1 + int.from_bytes(hashlib.sha256(str(ciclo).encode()).digest()[:8], "big") % faixa
+        primeira = consulta.where(Produto.id >= ponto).order_by(Produto.id)
+        segunda = consulta.where(Produto.id < ponto).order_by(Produto.id)
+        if offset:
+            contagem = db.scalar(select(func.count()).select_from(
+                primeira.with_only_columns(Produto.id).order_by(None).subquery())) or 0
+        else:
+            contagem = 0
+        registros = list(db.scalars(primeira.offset(offset).limit(limit)).unique().all())
+        if len(registros) < limit:
+            restante_offset = max(0, offset - contagem) if offset else 0
+            registros.extend(db.scalars(segunda.offset(restante_offset).limit(limit-len(registros))).unique().all())
+    return [ProdutoResponse.de(p) for p in registros]
 
 
 def listar_por_afiliado(

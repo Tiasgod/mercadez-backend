@@ -18,11 +18,11 @@ def _identidade_loja(produto: Produto) -> tuple[str, str] | None:
     if produto.afiliado is not None and produto.afiliado.ativo:
         return (f"afiliado:{produto.afiliado.id}", produto.afiliado.mercado)
     if produto.loja_externa is not None and produto.loja_externa.ativo:
-        return (f"externa:{produto.loja_externa.id}", produto.loja_externa.nome)
+        return (f"externa:{produto.loja_externa.id}", produto.loja_externa.nome_publico)
     return None
 
 
-def comparar_produtos(db: Session, termo: str) -> list[ComparacaoResponse]:
+def comparar_produtos(db: Session, termo: str, nomes: list[str] | None = None) -> list[ComparacaoResponse]:
     stmt = (
         select(Produto)
         .options(
@@ -31,6 +31,7 @@ def comparar_produtos(db: Session, termo: str) -> list[ComparacaoResponse]:
         )
         .where(
             Produto.ativo.is_(True),
+            Produto.preco > 0,
             or_(
                 Produto.afiliado.has(Afiliado.ativo.is_(True)),
                 Produto.loja_externa.has(LojaExterna.ativo.is_(True)),
@@ -40,6 +41,17 @@ def comparar_produtos(db: Session, termo: str) -> list[ComparacaoResponse]:
     )
     if termo and termo.strip():
         stmt = stmt.where(Produto.nome_produto.ilike(f"%{termo.strip()}%"))
+
+    if nomes is not None:
+        if not nomes:
+            return []
+        # Usa o indice de comparacao da migracao 0006 no PostgreSQL.
+        # O filtro adicional preserva o agrupamento original por nome.
+        if db.get_bind().dialect.name == "postgresql":
+            from app.services.produto_service import _normalizado, normalizar_busca
+            stmt = stmt.where(func.trim(_normalizado(db, Produto.nome_produto)).in_(
+                [normalizar_busca(n) for n in nomes]))
+        stmt = stmt.where(func.lower(func.trim(Produto.nome_produto)).in_(nomes))
 
     produtos = db.scalars(stmt).unique().all()
 

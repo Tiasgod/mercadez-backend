@@ -62,7 +62,9 @@ class ListaItemResponse(BaseModel):
             id=item.id,
             produtoId=item.produto_id,
             nome=item.produto.nome_produto,
-            mercado=item.produto.afiliado.mercado,
+            mercado=(item.produto.afiliado.mercado if item.produto.afiliado else
+                     item.produto.loja_externa.nome_publico if item.produto.loja_externa else
+                     "Mercado não informado"),
             preco=item.produto.preco,
             quantidade=item.quantidade,
             categoria=None,

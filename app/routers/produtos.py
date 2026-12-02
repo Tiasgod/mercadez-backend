@@ -25,6 +25,8 @@ def listar(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     com_imagem: bool = Query(default=False),
+    ordem: str = Query("recomendados", pattern="^(recomendados|novidades|id|menor|maior)$"),
+    ciclo: Optional[int] = Query(None, ge=0),
     db: Session = Depends(get_db),
 ):
     """
@@ -46,7 +48,7 @@ def listar(
         db,
         limit=limit,
         offset=offset,
-        com_imagem=com_imagem,
+        com_imagem=com_imagem, ordem=ordem, ciclo=ciclo,
     )
 
 
