@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field
+from app.services.localizacao_service import dados_loja_produto
 
 
 class CadastroProdutoRequest(BaseModel):
@@ -26,6 +27,11 @@ class ProdutoResponse(BaseModel):
     imagemUrl: Optional[str] = None
     imagensUrls: list[str] = Field(default_factory=list)
     afiliadoId: Optional[int] = None
+    lojaId: int | None = None
+    endereco: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    urlMaps: str | None = None
     criadoEm: datetime
 
     model_config = {"from_attributes": True}
@@ -53,4 +59,5 @@ class ProdutoResponse(BaseModel):
             imagensUrls=produto.imagens_urls or [],
             afiliadoId=produto.afiliado_id,
             criadoEm=produto.criado_em,
+            **dados_loja_produto(produto),
         )

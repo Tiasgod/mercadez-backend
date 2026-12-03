@@ -26,6 +26,9 @@ from app.routers import (
     produtos,
     usuarios,
     ofertas,
+    lojas,
+    localizacao,
+    listas_compras,
 )
 from app.schemas.common import ErroResponse
 
@@ -47,6 +50,7 @@ app.add_middleware(
     expose_headers=["Authorization"],
 )
 
+app.include_router(localizacao.router)
 app.include_router(usuarios.router)
 app.include_router(afiliados.router)
 app.include_router(produtos.router)
@@ -55,6 +59,8 @@ app.include_router(listas.router)
 app.include_router(dashboard.router)
 app.include_router(comparacao.router)
 app.include_router(ofertas.router)
+app.include_router(lojas.router)
+app.include_router(listas_compras.router)
 
 def _erro_json(status_code: int, erro: str, mensagem: str) -> JSONResponse:
     body = ErroResponse(status=status_code, erro=erro, mensagem=mensagem)

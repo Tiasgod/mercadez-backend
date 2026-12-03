@@ -18,7 +18,7 @@ _cache = WeakKeyDictionary()
 _lock = Lock()
 
 
-def _candidatos(db: Session):
+def _candidatos(db: Session, loja_id=None):
     # Agrega no banco, sem materializar centenas de milhares de objetos ORM.
     nome = func.lower(func.trim(Produto.nome_produto))
     afiliado_ativo = Produto.afiliado.has(Afiliado.ativo.is_(True))
@@ -35,23 +35,32 @@ def _candidatos(db: Session):
     grupos = select(por_loja.c.nome, ((maior-menor)/maior).label("economia"),
                     func.max(por_loja.c.criado).label("criado"),
                     func.max(por_loja.c.foto).label("foto")).group_by(por_loja.c.nome).having(
-                        func.count() >= 2, maior > menor).subquery()
+                        func.count() >= 2, maior > menor)
+    if loja_id is not None:
+        grupos = grupos.having(func.min(case((por_loja.c.externa == loja_id, por_loja.c.preco), else_=None)) == menor)
+    grupos = grupos.subquery()
     # Somente chaves leves viajam do banco; fotos e precos sao lidos na selecao final.
     return [(r.nome, r.economia, r.criado, r.foto) for r in db.execute(select(grupos)).all()]
 
 
-def _pool(db: Session):
+def _pool(db: Session, loja_id=None):
     # SQLite de testes nao usa cache; producao renova candidatos a cada 5 minutos.
     bind = db.get_bind()
     if bind.dialect.name == "sqlite":
-        return _candidatos(db)
+        return _candidatos(db, loja_id)
     with _lock:
         agora = time.monotonic()
-        entrada = _cache.get(bind)
+        entradas = _cache.setdefault(bind, {})
+        for k in list(entradas):
+            if agora - entradas[k][0] >= 300:
+                del entradas[k]
+        entrada = entradas.get(loja_id)
         if entrada is not None and agora - entrada[0] < 300:
             return entrada[1]
-        candidatos = _candidatos(db)
-        _cache[bind] = (agora, candidatos)
+        candidatos = _candidatos(db, loja_id)
+        if len(entradas) >= 32:
+            entradas.pop(next(iter(entradas)))
+        entradas[loja_id] = (agora, candidatos)
         return candidatos
 
 
@@ -80,18 +89,27 @@ def _selecionar(pool, limite, ciclo):
     return list(escolhidos)
 
 
-def listar_ofertas(db: Session, limite: int = 20) -> list[OfertaResponse]:
-    nomes = _selecionar(_pool(db), limite, ciclo_rotacao())
+def listar_ofertas(db: Session, limite: int = 20, loja_id=None) -> list[OfertaResponse]:
+    if loja_id is not None:
+        loja = db.get(LojaExterna, loja_id)
+        if not loja or not loja.ativo:
+            return []
+    nomes = _selecionar(_pool(db, loja_id), limite, ciclo_rotacao())
     comparacoes = comparar_produtos(db, "", nomes=nomes)
     por_nome = {}
     for c in comparacoes:
         if len(c.precos) < 2 or c.menor_preco >= c.maior_preco:
             continue
+        selecionada = next((i for i in c.precos if i.lojaId == loja_id and i.preco == c.menor_preco), None) if loja_id is not None else None
+        if loja_id is not None and selecionada is None:
+            continue
+        melhor = selecionada or c.precos[0]
         por_nome[c.produto.strip().lower()] = OfertaResponse(
+            produtoId=melhor.produtoId, lojaId=melhor.lojaId,
             produto=c.produto, imagemUrl=c.imagemUrl, imagensUrls=c.imagensUrls,
-            melhor_loja=c.melhores_lojas[0], preco=c.menor_preco,
+            melhor_loja=selecionada.loja if selecionada else c.melhores_lojas[0], preco=c.menor_preco,
             preco_mais_alto=c.maior_preco, economia=c.economia,
             percentual_economia=c.percentual_economia,
-            precos=[PrecoOfertaResponse(loja=i.loja, preco=i.preco, imagemUrl=i.imagemUrl,
-                                        imagensUrls=i.imagensUrls) for i in c.precos])
+            precos=[PrecoOfertaResponse(produtoId=i.produtoId, loja=i.loja, preco=i.preco, imagemUrl=i.imagemUrl,
+                                        imagensUrls=i.imagensUrls, lojaId=i.lojaId, endereco=i.endereco, latitude=i.latitude, longitude=i.longitude, urlMaps=i.urlMaps) for i in c.precos])
     return [por_nome[n] for n in nomes if n in por_nome]

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.afiliado import Afiliado
 from app.models.loja_externa import LojaExterna
 from app.models.produto import Produto
+from app.services.localizacao_service import dados_loja_produto
 from app.schemas.comparacao import (
     ComparacaoResponse,
     PrecoLojaResponse,
@@ -70,10 +71,11 @@ def comparar_produtos(db: Session, termo: str, nomes: list[str] | None = None) -
         # dois lojistas podem ter mercados com o mesmo nome exibido.
         lojas = agrupados[chave]["lojas"]
         if loja_id not in lojas:
-            lojas[loja_id] = {"nome": nome_loja, "preco": produto.preco,
+            lojas[loja_id] = {"nome": nome_loja, "preco": produto.preco, "produto_id": produto.id,
                                "imagem_url": produto.imagem_url,
-                               "imagens_urls": produto.imagens_urls or []}
+                               "imagens_urls": produto.imagens_urls or [], "localizacao": dados_loja_produto(produto)}
         elif produto.preco < lojas[loja_id]["preco"]:
+            lojas[loja_id]["produto_id"] = produto.id
             lojas[loja_id]["preco"] = produto.preco
             lojas[loja_id]["imagem_url"] = produto.imagem_url
             lojas[loja_id]["imagens_urls"] = produto.imagens_urls or []
@@ -102,8 +104,8 @@ def comparar_produtos(db: Session, termo: str, nomes: list[str] | None = None) -
         )
 
         precos_response = [
-            PrecoLojaResponse(loja=registro["nome"], preco=registro["preco"],
-                              imagemUrl=registro["imagem_url"], imagensUrls=registro["imagens_urls"])
+            PrecoLojaResponse(produtoId=registro["produto_id"], loja=registro["nome"], preco=registro["preco"],
+                              imagemUrl=registro["imagem_url"], imagensUrls=registro["imagens_urls"], **registro["localizacao"])
             for registro in sorted(
                 registros_lojas,
                 key=lambda item: (item["preco"], item["nome"].casefold()),

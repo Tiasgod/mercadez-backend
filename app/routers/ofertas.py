@@ -23,9 +23,10 @@ def listar_ofertas(
         le=100,
         description="Quantidade máxima de ofertas retornadas",
     ),
+    loja_id: int | None = Query(None, ge=1),
     db: Session = Depends(get_db),
 ):
     return oferta_service.listar_ofertas(
         db,
-        limite,
+        limite, loja_id=loja_id,
     )

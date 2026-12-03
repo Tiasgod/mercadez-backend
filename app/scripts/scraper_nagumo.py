@@ -1,5 +1,7 @@
 from __future__ import annotations
-
+from app.models.produto import Produto
+from app.models.historico_preco import HistoricoPreco
+from app.models.loja_externa import LojaExterna
 import argparse
 from pathlib import Path
 import hashlib

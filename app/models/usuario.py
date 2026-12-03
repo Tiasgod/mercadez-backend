@@ -2,7 +2,7 @@
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import String, DateTime, Enum as SAEnum
+from sqlalchemy import String, DateTime, Float, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -24,6 +24,9 @@ class Usuario(Base):
     perfil: Mapped[Perfil] = mapped_column(
         SAEnum(Perfil, native_enum=False, length=20), nullable=False, default=Perfil.CLIENTE
     )
+    residencia_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    residencia_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    residencia_endereco: Mapped[str | None] = mapped_column(String(255), nullable=True)
     criado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

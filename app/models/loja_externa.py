@@ -1,7 +1,7 @@
 """
 Modelo de loja externa.
 """
-from sqlalchemy import Boolean, String
+from sqlalchemy import Boolean, String, Float
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -23,6 +23,14 @@ class LojaExterna(Base):
     @property
     def nome_publico(self) -> str:
         return (self.nome_exibicao or "").strip() or self.nome
+
+    codigo_externo: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    endereco: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    cidade: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    bairro: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    url_maps: Mapped[str | None] = mapped_column(String(2048), nullable=True)
 
     dominio: Mapped[str] = mapped_column(
         String(200),

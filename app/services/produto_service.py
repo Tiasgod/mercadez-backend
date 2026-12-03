@@ -169,9 +169,11 @@ def ciclo_rotacao() -> int:
 
 def listar_todos(db: Session, limit: int = 100, offset: int = 0,
                  com_imagem: bool = False, ordem: str = "recomendados",
-                 ciclo: int | None = None) -> list[ProdutoResponse]:
+                 ciclo: int | None = None, loja_id: int | None = None) -> list[ProdutoResponse]:
     """Rotacao por faixas de ID, sem ordenar todo o banco aleatoriamente."""
     consulta = _filtrar_imagem(_consulta_base(), com_imagem)
+    if loja_id is not None:
+        consulta = consulta.where(Produto.loja_externa_id == loja_id, Produto.loja_externa.has(LojaExterna.ativo.is_(True)))
     if ordem != "recomendados":
         criterio = {"novidades": Produto.id.desc(), "id": Produto.id.asc(),
                     "menor": Produto.preco.asc(), "maior": Produto.preco.desc()}[ordem]
@@ -241,13 +243,15 @@ def listar_por_afiliado(
 
 def buscar(db: Session, termo: str, limit: int = 100, offset: int = 0,
            com_imagem: bool = False, mercado=None, categoria=None,
-           preco_min=None, preco_max=None, ordem="menor") -> list[ProdutoResponse]:
+           preco_min=None, preco_max=None, ordem="menor", loja_id=None) -> list[ProdutoResponse]:
     nome = _normalizado(db, Produto.nome_produto)
     tags = _normalizado(db, Produto.tags)
     filtros = [or_(nome.like(_criar_padrao(t), escape="\\"),
                    tags.like(_criar_padrao(t), escape="\\"))
                for t in _extrair_termos(termo)]
     consulta = _consulta_base().where(*filtros)
+    if loja_id is not None:
+        consulta = consulta.where(Produto.loja_externa_id == loja_id, Produto.loja_externa.has(LojaExterna.ativo.is_(True)))
     consulta = _filtros_catalogo(db, consulta, mercado, categoria, preco_min, preco_max)
     consulta = _filtrar_imagem(consulta, com_imagem)
     ordem_sql = Produto.preco.desc() if ordem == "maior" else Produto.preco.asc()
@@ -281,12 +285,15 @@ def comparar_por_id(db: Session, produto_id: int) -> list[ProdutoResponse]:
     return list(lojas.values())
 
 
-def sugestoes(db: Session, termo: str, limit: int = 10) -> list[str]:
+def sugestoes(db: Session, termo: str, limit: int = 10, loja_id: int | None = None) -> list[str]:
     if len(termo.strip()) < 2:
         return []
     nome = _normalizado(db, Produto.nome_produto)
     filtros = [nome.like(_criar_padrao(t), escape="\\") for t in _extrair_termos(termo)]
-    consulta = _consulta_base().with_only_columns(Produto.nome_produto).where(*filtros).distinct().order_by(Produto.nome_produto).limit(limit)
+    base = _consulta_base()
+    if loja_id is not None:
+        base = base.where(Produto.loja_externa_id == loja_id)
+    consulta = base.with_only_columns(Produto.nome_produto).where(*filtros).distinct().order_by(Produto.nome_produto).limit(limit)
     exatas = list(db.scalars(consulta).all())
     # Sugestões aproximadas apenas quando pg_trgm estiver instalado.
     # Nunca misturamos variantes na comparação por ID.
@@ -296,7 +303,7 @@ def sugestoes(db: Session, termo: str, limit: int = 10) -> list[str]:
         return []
     termo_normalizado = normalizar_busca(termo)
     relevancia = func.word_similarity(termo_normalizado, nome)
-    candidatos = (_consulta_base().with_only_columns(Produto.nome_produto, relevancia.label("relevancia"))
+    candidatos = (base.with_only_columns(Produto.nome_produto, relevancia.label("relevancia"))
         .where(nome.op("%>")(termo_normalizado), relevancia >= 0.5)
         .distinct().order_by(relevancia.desc(), Produto.nome_produto).limit(limit))
     return [row[0] for row in db.execute(candidatos).all()]

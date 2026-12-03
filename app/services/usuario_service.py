@@ -9,6 +9,7 @@ from app.exceptions import (
     NegocioException,
 )
 from app.models.lista import ListaItem
+from app.models.lista_compras import ListaCompras
 from app.models.usuario import Usuario
 from app.schemas.usuario import (
     AtualizarUsuarioRequest,
@@ -120,5 +121,7 @@ def deletar(db: Session, usuario_id: int) -> None:
     db.query(ListaItem).filter(ListaItem.usuario_id == usuario_id).delete(
         synchronize_session=False
     )
+    for lista in db.scalars(select(ListaCompras).where(ListaCompras.usuario_id == usuario_id)).all():
+        db.delete(lista)
     db.delete(usuario)
     db.commit()
