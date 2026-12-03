@@ -34,13 +34,15 @@ def _candidatos(db: Session, loja_id=None):
     menor, maior = func.min(por_loja.c.preco), func.max(por_loja.c.preco)
     grupos = select(por_loja.c.nome, ((maior-menor)/maior).label("economia"),
                     func.max(por_loja.c.criado).label("criado"),
-                    func.max(por_loja.c.foto).label("foto")).group_by(por_loja.c.nome).having(
+                    func.max(por_loja.c.foto).label("foto"),
+                    (maior-menor).label("economia_reais"),
+                    menor.label("menor_preco")).group_by(por_loja.c.nome).having(
                         func.count() >= 2, maior > menor)
     if loja_id is not None:
         grupos = grupos.having(func.min(case((por_loja.c.externa == loja_id, por_loja.c.preco), else_=None)) == menor)
     grupos = grupos.subquery()
     # Somente chaves leves viajam do banco; fotos e precos sao lidos na selecao final.
-    return [(r.nome, r.economia, r.criado, r.foto) for r in db.execute(select(grupos)).all()]
+    return [(r.nome, r.economia, r.criado, r.foto, r.economia_reais, r.menor_preco) for r in db.execute(select(grupos)).all()]
 
 
 def _pool(db: Session, loja_id=None):
@@ -89,12 +91,25 @@ def _selecionar(pool, limite, ciclo):
     return list(escolhidos)
 
 
-def listar_ofertas(db: Session, limite: int = 20, loja_id=None) -> list[OfertaResponse]:
+def listar_ofertas(db: Session, limite: int = 20, loja_id=None, ordem: str = "rotativas") -> list[OfertaResponse]:
     if loja_id is not None:
         loja = db.get(LojaExterna, loja_id)
         if not loja or not loja.ativo:
             return []
-    nomes = _selecionar(_pool(db, loja_id), limite, ciclo_rotacao())
+    # A Home continua rotativa. A tela de ofertas pode consultar o ranking
+    # dos candidatos de todo o catalogo, e nao apenas uma amostra rotativa.
+    pool = _pool(db, loja_id)
+    if ordem == "rotativas":
+        nomes = _selecionar(pool, limite, ciclo_rotacao())
+    else:
+        chave = {
+            "economia_percentual": lambda r: (-r[1], -r[4], r[0]),
+            "economia_reais": lambda r: (-r[4], -r[1], r[0]),
+            "menor": lambda r: (r[5], -r[1], r[0]),
+            "maior": lambda r: (-r[5], -r[1], r[0]),
+        }[ordem]
+        # Pequena reserva para candidatos cujo preco mudou desde o cache.
+        nomes = [r[0] for r in sorted(pool, key=chave)[:min(len(pool), limite + 25)]]
     comparacoes = comparar_produtos(db, "", nomes=nomes)
     por_nome = {}
     for c in comparacoes:
@@ -112,4 +127,13 @@ def listar_ofertas(db: Session, limite: int = 20, loja_id=None) -> list[OfertaRe
             percentual_economia=c.percentual_economia,
             precos=[PrecoOfertaResponse(produtoId=i.produtoId, loja=i.loja, preco=i.preco, imagemUrl=i.imagemUrl,
                                         imagensUrls=i.imagensUrls, lojaId=i.lojaId, endereco=i.endereco, latitude=i.latitude, longitude=i.longitude, urlMaps=i.urlMaps) for i in c.precos])
-    return [por_nome[n] for n in nomes if n in por_nome]
+    resultado = [por_nome[n] for n in nomes if n in por_nome]
+    if ordem != "rotativas":
+        chave_final = {
+            "economia_percentual": lambda o: (-o.percentual_economia, -o.economia, o.produto.casefold()),
+            "economia_reais": lambda o: (-o.economia, -o.percentual_economia, o.produto.casefold()),
+            "menor": lambda o: (o.preco, -o.percentual_economia, o.produto.casefold()),
+            "maior": lambda o: (-o.preco, -o.percentual_economia, o.produto.casefold()),
+        }[ordem]
+        resultado.sort(key=chave_final)
+    return resultado[:limite]
